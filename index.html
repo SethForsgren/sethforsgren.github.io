@@ -84,7 +84,7 @@ function rng(seed) {
   return ()=>(seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
 }
 
-const SETTLE_SECONDS=15, REST_DELAY=1.75;
+const SETTLE_SECONDS=15, REST_DELAY=.65;
 
 // Individual grains, with distances and velocities in CSS pixels.
 function sand(w,h,width,height,saved){
@@ -132,14 +132,20 @@ function sand(w,h,width,height,saved){
   const fromX=list(),fromY=list(),toX=list(),toY=list(),delay=list(),rate=list();
   const params={angle:0,tilt:0,swell:0,focusX:.5,focusY:.5,turn:0};
   let path=0,horizontal=0,vertical=0,mx=0,my=0,curvature=0,heading=0;
+  // Keep the dunes moving under the brush. Only grains displaced by a
+  // sweep or a note get a fresh clock, including during a long drag.
+  const bedX=bx.slice(),bedY=by.slice(),age=list();
+  age.fill(SETTLE_SECONDS);
+  let disturbed=false,quiet=-1,strokeAngle=0;
   let elapsed=-1,planned=false;
   let startAt=REST_DELAY;
   function track(a,b,c,d,tap){
     if(tap){
       path=.055;horizontal=vertical=curvature=0;
       mx=path*a;my=path*b;heading=null;
-      elapsed=-1;planned=false;
+      strokeAngle=params.angle;
     }
+    quiet=0;
     const dx=(c-a)*width/short,dy=(d-b)*height/short,len=Math.hypot(dx,dy);
     if(!len)return;
     const direction=Math.atan2(dy,dx);
@@ -149,15 +155,19 @@ function sand(w,h,width,height,saved){
     horizontal+=dx;vertical+=dy;
   }
   function release(key){
-    if(!path)return;
+    if(quiet>=0)contour(key);
+    path=0;
+  }
+  function contour(key){
+    quiet=-1;
     const bearing=heading===null?twist:Math.atan2(vertical,horizontal);
     const span=clamp(path*1.07);
     params.focusX=mx/path;params.focusY=my/path;
-    params.angle+=.68+span*.84+.33*sin(bearing)+key*.031;
+    params.angle=strokeAngle+.68+span*.84+.33*sin(bearing)+key*.031;
     params.tilt=.41*sin(bearing)+.26*cos(params.angle)+(params.focusX-.5)*.63;
     params.swell=.48+.35*span+.17*abs(sin(curvature));
     params.turn=clamp(curvature*.22,-.6,.6)+.33*cos(bearing);
-    elapsed=0;startAt=REST_DELAY;planned=false;path=0;
+    elapsed=0;startAt=REST_DELAY;planned=false;
   }
   // Sample the desired contours on a coarse lattice. Only the final
   // resting positions are interpolated. Grains travel independently.
@@ -178,7 +188,7 @@ function sand(w,h,width,height,saved){
       dx[id]=width*(portrait?-dv:du)*4*a*(1-a);
       dy[id]=height*(portrait?du:dv)*4*b*(1-b);
     }
-    fromX.set(x);fromY.set(y);
+    fromX.set(bedX);fromY.set(bedY);
     // Fit the stagger and the longest grain journey into the remaining time.
     const scale=(SETTLE_SECONDS-startAt)/(3.7+18.5+7.8);
     for(let i=0;i<n;i++){
@@ -198,25 +208,64 @@ function sand(w,h,width,height,saved){
     }
     planned=true;
   }
-  function settle(dt){
-    if(elapsed<0)return false;
-    elapsed+=dt;
-    if(elapsed<startAt)return true;
-    if(!planned)plan();
+  function settle(dt,key){
+    // Holding still should reach the same finished contour as lifting.
+    if(quiet>=0){
+      quiet+=dt;
+      if(quiet>=.45)contour(key);
+    }
+    if(elapsed>=0)elapsed+=dt;
+    if(elapsed>=startAt&&!planned)plan();
+    const movingBed=planned&&elapsed>=startAt;
+    if(!movingBed&&!disturbed)return quiet>=0||elapsed>=0;
+    disturbed=false;
     for(let i=0;i<n;i++){
-      const t=clamp((elapsed-delay[i])*rate[i]);
-      const progress=t*t*(3-2*t);
-      const carry=progress*(1-progress)*(.49-rough[i]*.98);
-      const dx=toX[i]-fromX[i],dy=toY[i]-fromY[i];
-      x[i]=clamp(fromX[i]+dx*progress-dy*carry,0,width-.01);
-      y[i]=clamp(fromY[i]+dy*progress+dx*carry,0,height-.01);
+      const local=age[i]<SETTLE_SECONDS;
+      if(!movingBed&&!local)continue;
+      if(movingBed){
+        const t=clamp((elapsed-delay[i])*rate[i]);
+        const progress=t*t*(3-2*t);
+        const carry=progress*(1-progress)*(.49-rough[i]*.98);
+        const dx=toX[i]-fromX[i],dy=toY[i]-fromY[i];
+        const oldX=bedX[i],oldY=bedY[i];
+        bedX[i]=clamp(fromX[i]+dx*progress-dy*carry,0,width-.01);
+        bedY[i]=clamp(fromY[i]+dy*progress+dx*carry,0,height-.01);
+        if(local){
+          // Let older trails travel with the dunes without pulling the brush.
+          const follow=clamp((age[i]-.25)*.8);
+          x[i]=clamp(x[i]+(bedX[i]-oldX)*follow,0,width-.01);
+          y[i]=clamp(y[i]+(bedY[i]-oldY)*follow,0,height-.01);
+        }
+      }
+      if(!local){
+        x[i]=bedX[i];y[i]=bedY[i];
+        continue;
+      }
+      // Ease the current position toward the moving contour. An incremental
+      // fraction leaves fresh impulses intact and is independent of frame rate.
+      const wait=.2+.38*rough[i],duration=SETTLE_SECONDS-wait;
+      const a=Math.max(0,(age[i]-wait)/duration);
+      age[i]=Math.min(SETTLE_SECONDS,age[i]+dt);
+      const b=Math.max(0,(age[i]-wait)/duration);
+      if(age[i]<SETTLE_SECONDS){
+        disturbed=true;
+        if(!b)continue;
+        const left=(1-b)/(1-a);
+        const blend=1-left*left*(1+1.35*b)/(1+1.35*a);
+        x[i]+=(bedX[i]-x[i])*blend;
+        y[i]+=(bedY[i]-y[i])*blend;
+      }else{
+        x[i]=bedX[i];y[i]=bedY[i];
+      }
     }
     relief();
     if(elapsed>=SETTLE_SECONDS-1e-8){planned=false;elapsed=-1}
-    return elapsed>=0;
+    return disturbed||elapsed>=0||quiet>=0;
   }
   if(saved)for(let i=0;i<n;i++){
     x[i]=saved.x[i]*width/saved.width;y[i]=saved.y[i]*height/saved.height;
+    bedX[i]=saved.bedX[i]*width/saved.width;bedY[i]=saved.bedY[i]*height/saved.height;
+    age[i]=saved.age[i];
   }
   const size=clamp(short*.0065,3.2,7);
   const cols=Math.ceil(width/size)+5,rows=Math.ceil(height/size)+5;
@@ -267,10 +316,9 @@ function sand(w,h,width,height,saved){
   const nodex=grid(),nodey=grid(),energy=grid();
   function sweep(a,b,c,d,pressed,tap,speed=.16){
     if(pressed)track(a,b,c,d,tap);
-    else if(elapsed>=1.2)return 0;
     const x0=a*width,y0=b*height,dx=(c-a)*width,dy=(d-b)*height;
     const len=sqrt(dx*dx+dy*dy),tx=len?dx/len:1,ty=len?dy/len:0;
-    const radius=R*(pressed?(.91+.16*speed):.44),range=radius*1.45;
+    const radius=R*(pressed?(.91+.16*speed):(.49+.11*speed)),range=radius*1.45;
     const left=Math.min(x0,x0+dx)-range,right=Math.max(x0,x0+dx)+range;
     const top=Math.min(y0,y0+dy)-range,bottom=Math.max(y0,y0+dy)+range;
     if(tap){
@@ -287,16 +335,10 @@ function sand(w,h,width,height,saved){
       const grit=rough[i];
       const snag=(grit*73+pass)%1;
       const r=radius*(.67+.34*grit+.061*sin(.12*x[i]+.09*y[i]))*(1-.97*snag**10);
-      if(dist>r*1.3)continue;
-      if(!pressed){
-        const f=clamp(1-dist/r);
-        if(!f)continue;
-        const v=f*f*Math.min(len,18)*(.42+grit)*.18;
-        vx[i]+=tx*v*10;vy[i]+=ty*v*10;
-        loose[i]=Math.max(loose[i],.26*f);
-        continue;
-      }
-      loose[i]=Math.max(loose[i],clamp((1.31-dist/r)*2.5)*(.61+.39*grit));
+      if(dist>=(pressed?1.3:1)*r)continue;
+      age[i]=0;disturbed=true;
+      const lift=pressed?clamp((1.31-dist/r)*2.5):.48;
+      loose[i]=Math.max(loose[i],lift*(.61+.39*grit));
       if(dist>=r)continue;
       picked++;
       let nx,ny,shiftX,shiftY;
@@ -321,6 +363,11 @@ function sand(w,h,width,height,saved){
         ny=ty*cos(a1)+tx*side*sin(a1);
         shiftX=ds*tx-dp*ty;shiftY=ds*ty+dp*tx;
       }
+      // A mouse passing overhead parts a narrower, shallower trail.
+      if(!pressed){
+        const depth=.34+.19*grit;
+        shiftX*=depth;shiftY*=depth;
+      }
       const move=sqrt(shiftX*shiftX+shiftY*shiftY);
       const gritSlip=toss()**3;
       const impulse=tap?(r-dist)*(.44+.69*gritSlip)*13:Math.min(move,r*.37)*(.23+speed*1.47)*(.25+gritSlip)*9;
@@ -330,7 +377,7 @@ function sand(w,h,width,height,saved){
       x[i]=clamp(x[i]+shiftX,0,width-.01);
       y[i]=clamp(y[i]+shiftY,0,height-.01);
     }
-    motion=pressed?1.48:Math.max(motion,.5);
+    motion=pressed?1.48:Math.max(motion,.76);
     return clamp(picked/(n*radius*(radius*.25+len)/(width*height)));
   }
   // A note makes a small, stationary set of curved nodes near the
@@ -343,7 +390,13 @@ function sand(w,h,width,height,saved){
       const dx=x[i]-x0,dy=y[i]-y0;
       if(abs(dx)>span||abs(dy)>span)continue;
       const r2=(dx*dx+dy*dy)/(span*span);
-      if(r2<1)loose[i]=Math.max(loose[i],(.46+.46*rough[i])*(1-r2));
+      if(r2<1){
+        // Resonance can stir a resting grain, but only the brush resets
+        // the age of a trail already settling beside the pointer.
+        if(age[i]>=SETTLE_SECONDS)age[i]=0;
+        disturbed=true;
+        loose[i]=Math.max(loose[i],(.46+.46*rough[i])*(1-r2));
+      }
     }
     for(let j=1;j<rows-1;j++)for(let i=1;i<cols-1;i++){
       const u=j*cols+i,dx=(i-2)*size-x0,dy=(j-2)*size-y0;
@@ -403,17 +456,17 @@ function sand(w,h,width,height,saved){
   }
   // Continue a pending settle through resize and phone orientation changes.
   function resume(){
-    return {params,pass,elapsed,path,horizontal,vertical,mx,my,curvature,heading,twist};
+    return {params,pass,elapsed,disturbed,quiet,strokeAngle,path,horizontal,vertical,mx,my,curvature,heading,twist};
   }
   if(saved){
     const prior=saved.resume();
     Object.assign(params,prior.params);
-    ({pass,path,horizontal,vertical,mx,my,curvature,heading,twist}=prior);
+    ({pass,disturbed,quiet,strokeAngle,path,horizontal,vertical,mx,my,curvature,heading,twist}=prior);
     elapsed=prior.elapsed;
     startAt=Math.max(REST_DELAY,elapsed);
   }
-  return {draw,x,y,width,height,integrate,sweep,chime,settle,release,resume,
-    get resting(){return elapsed<0},get slow(){return motion<=0&&elapsed>=0}};
+  return {draw,x,y,bedX,bedY,age,width,height,integrate,sweep,chime,settle,release,resume,
+    get resting(){return !disturbed&&quiet<0&&elapsed<0},get slow(){return motion<=0}};
 
 }
 
@@ -540,7 +593,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 let scene,frame,pixels,w=0,h=0,raf=0,last=0;
 let pointer=null,hover=null,held=null,anchor=5;
 let chord=0,bassTime=-10000,played=-10000,previousKey=-1,travelled=0;
-let lastDirection=1,accent=0,load=0,swept=0;
+let lastDirection=1,accent=0,load=0;
 function pitch(x,y){return Math.round(clamp(.135+.73*x+.48*(.5-y))*10)}
 function phrase(x,y,dx,dy,speed,first=false,key=pitch(x,y)){
   const now=performance.now(),pan=1.23*(x-.5);
@@ -598,9 +651,9 @@ function animate(now){
   if(reduced.matches){
     // In reduced motion mode only render the finished deposit.
     for(let i=0;i<23&&moving;i++)moving=scene.integrate(.065);
-    if(!scene.resting)scene.settle(SETTLE_SECONDS);
+    if(!scene.resting)scene.settle(SETTLE_SECONDS,anchor);
   }else if(!scene.resting){
-    moving=scene.settle(dt)||moving;
+    moving=scene.settle(dt,anchor)||moving;
   }
   paint();
   if(moving&&!reduced.matches)schedule();
@@ -628,7 +681,7 @@ canvas.addEventListener('pointerdown',e=>{
   pointer=e.pointerId;held=locationOf(e);hover=null;
   const {x,y}=held;
   listen();
-  swept=0;load=scene.sweep(x,y,x,y,true,true);
+  load=scene.sweep(x,y,x,y,true,true);
   phrase(x,y,0,0,.18,true);
   wake();
 });
@@ -637,30 +690,30 @@ function move(e){
   const active=pointer===e.pointerId;
   if(!active&&(pointer!==null||e.pointerType!=='mouse'||reduced.matches))return;
   const prev=active?held:hover,p=locationOf(e);
-  if(prev&& (active||p.time-prev.time<125)){
+  if(prev){
     const dx=p.x-prev.x,dy=p.y-prev.y;
     const l=Math.hypot(dx*w,dy*h)/Math.min(w,h);
     if(l<.0008)return;
-    p.speed=.68*prev.speed+.32*clamp(l*770/Math.max(6,p.time-prev.time));
+    p.speed=(p.time-prev.time<125?.68*prev.speed:0)+.32*clamp(l*770/Math.max(6,p.time-prev.time));
     const picked=scene.sweep(prev.x,prev.y,p.x,p.y,active,false,p.speed);
-    if(active){load=.71*load+.29*picked;swept+=l*(.22+picked)}
-    if(active)phrase(p.x,p.y,dx,dy,p.speed);
+    if(active){
+      load=.71*load+.29*picked;
+      phrase(p.x,p.y,dx,dy,p.speed);
+    }
     wake();
   }
   if(active)held=p;else hover=p;
 }
+canvas.addEventListener('pointerenter',e=>{
+  if(pointer===null&&e.pointerType==='mouse'&&e.isPrimary)hover=locationOf(e);
+});
 canvas.addEventListener('pointermove',move);
 canvas.addEventListener('pointerleave',()=>{hover=null});
 for(const name of ['pointerup','lostpointercapture','pointercancel'])canvas.addEventListener(name,e=>{
   if(pointer!==e.pointerId)return;
-  if(name==='pointerup'){
-    move(e);
-    if(swept>.15&&held){
-      const c=chords[chord];
-      sound(c[lastDirection>0?5:3],clamp(swept*.13,.041,.116),.46-held.x,.09,.19,true);
-    }
-  }
-  pointer=held=hover=null;rest();
+  // Let the existing voices ring out. Hover never starts a phrase.
+  hover=name==='pointerup'&&e.pointerType==='mouse'?locationOf(e):null;
+  pointer=held=null;rest();
   scene.release(anchor);wake();
 });
 canvas.addEventListener('keydown',e=>{
