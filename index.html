@@ -86,6 +86,9 @@ function rng(seed) {
 }
 
 const SETTLE_SECONDS=15, REST_DELAY=.65;
+// Choose a composition once per visit. Replaying the seed keeps the same
+// landscape through viewport changes and device rotation.
+const landscapeSeed=Math.floor(Math.random()*4294967296);
 
 // Individual grains, with distances and velocities in CSS pixels.
 function sand(w,h,width,height,saved){
@@ -93,8 +96,17 @@ function sand(w,h,width,height,saved){
   const ratio=w/width, R=clamp(short*.06,27,55);
   const n=saved?saved.x.length:Math.round(clamp(width*height*.146,67000,194000));
   const list=()=>new Float32Array(n),x=list(),y=list(),vx=list(),vy=list(),ink=list(),rough=list(),loose=list();
-  const rand=rng(538),friction=rng(421),toss=rng(7219);
+  const rand=rng(landscapeSeed),friction=rng(421),toss=rng(7219);
+  // Vary the sweep of the two crests together, leaving air inside the curl.
+  const between=(lo,hi)=>lo+rand()*(hi-lo);
+  const cx=between(.57,.76),cy=between(.32,.56);
+  const opening=between(-2.72,-.13),arc=between(5.62,7.42);
+  const breadth=between(.65,.84),rise=between(.83,1.05);
+  const phase=rand()*TAU,wind=rand()*TAU,flip=rand()<.5;
+  const shoulder=between(.03,.36),base=between(1.04,1.38);
+  const tilt=between(-.28,.28),spacing=between(.026,.038);
   const portrait=height>width*1.1;
+  const drift=between(-.32,.32),counter=rand()<.38;
   // A sparse layer, plus wind-sorted ridges with a sharp lip and a long tail.
   // These coordinates are used once, then the brush can move every grain.
   for(let i=0;i<n;){
@@ -105,20 +117,24 @@ function sand(w,h,width,height,saved){
       const tail=-Math.log(.00001+rand())*(rand()<.21?-1:1);
       const spread=(.002+.007*(1+sin(t*9+lane))+.052*rand()**5)*tail;
       if(group<.755){
-        const th=-1.34+6.8*t;
-        const q=.562-.465*t+.034*sin(2.6*th+.5)+.014*cos(th*5+.46);
-        const radius=q+lane*(.032+.016*sin(2.4*th+1.1))+spread;
-        a=.656+.706*radius*cos(th);
-        b=.409+.956*radius*sin(th);
-        if(t>.81&&rand()<(t-.81)/.19)continue;
+        const th=opening+arc*t;
+        const q=.562-.465*t+.034*sin(2.6*th+phase)+.014*cos(th*5+wind);
+        const radius=q+lane*(spacing+.014*sin(2.4*th+phase))+spread;
+        a=cx+breadth*radius*cos(th);
+        b=cy+rise*radius*sin(th);
+        if(t<.105&&rand()>t/.105)continue;
+        if(t>.80&&rand()<(t-.80)/.20)continue;
       }else{
         const th=2.98+t*3.52;
-        const radius=.54-.077*t+.041*sin(th*3.24+.4)+lane*(.021+.016*sin(th*4.46)) +spread;
-        a=.207+.88*radius*cos(th)+.015*cos(th*3.1);
-        b=1.205+radius*sin(th)*1.23;
+        const radius=.54-.077*t+.041*sin(th*3.24+wind)+lane*(.021+.016*sin(th*4.46)) +spread;
+        a=shoulder+.88*radius*cos(th)+.015*cos(th*3.1+phase);
+        b=base+radius*sin(th)*1.23;
+        if(counter)b=1-b;
       }
-      a+=.018*sin(b*7+a*3)+.032*cos(b*6-.57);
-      b+=.027*sin(a*8+b*2.7)+.012*cos(12*a-5*b);
+      a+=.018*sin(b*7+a*3+phase)+.032*cos(b*6+wind);
+      b+=.027*sin(a*8+b*2.7+wind)+.012*cos(12*a-5*b+phase)+tilt*(a-.5);
+      a+=drift*(b-.5);
+      if(flip)b=1-b;
       if(portrait){const u=a;a=1-b;b=u}
     }
     if(a<0||a>=1||b<0||b>=1)continue;
@@ -131,6 +147,18 @@ function sand(w,h,width,height,saved){
   // contours, while the last gesture shifts the crest and changes its curl.
   const bx=x.slice(),by=y.slice();
   const fromX=list(),fromY=list(),toX=list(),toY=list(),delay=list(),rate=list();
+  // Match each brush trail to the arrival of its grain on the new crest.
+  // Most grains finish earlier, with the last strays at 15 seconds.
+  const brushDelay=grit=>.2+.38*grit;
+  const returnRate=list();
+  const scale=(SETTLE_SECONDS-REST_DELAY)/(3.7+18.5+7.8);
+  for(let i=0;i<n;i++){
+    const grit=rough[i];
+    delay[i]=REST_DELAY+scale*grit*grit*3.7;
+    const travel=scale*(18.5+7.8*((grit*13.75)%1));
+    rate[i]=1/travel;
+    returnRate[i]=1/(delay[i]+travel-brushDelay(grit));
+  }
   const params={angle:0,tilt:0,swell:0,focusX:.5,focusY:.5,turn:0};
   let path=0,horizontal=0,vertical=0,mx=0,my=0,curvature=0,heading=0;
   // Keep the dunes moving under the brush. Only grains displaced by a
@@ -179,7 +207,7 @@ function sand(w,h,width,height,saved){
       const a=i/nx,b=j/ny,id=i+j*65;
       const u=portrait?b:a,v=portrait?1-a:b;
       const fx=portrait?focusY:focusX,fy=portrait?1-focusX:focusY;
-      const p=u-.63,q=v-.45;
+      const p=u-cx,q=v-(flip?1-cy:cy);
       const r=sqrt((u-fx)**2+(v-fy)**2);
       const local=.27+.73*exp(-4*r*r);
       const d=angle+.9*turn;
@@ -190,8 +218,6 @@ function sand(w,h,width,height,saved){
       dy[id]=height*(portrait?du:dv)*4*b*(1-b);
     }
     fromX.set(bedX);fromY.set(bedY);
-    // Fit the stagger and the longest grain journey into the remaining time.
-    const scale=(SETTLE_SECONDS-startAt)/(3.7+18.5+7.8);
     for(let i=0;i<n;i++){
       const u=bx[i]/width*nx,v=by[i]/height*ny;
       const a=Math.min(63,u|0),b=Math.min(63,v|0),f=u-a,g=v-b;
@@ -204,8 +230,6 @@ function sand(w,h,width,height,saved){
       const keep=.002+.965*fraction**13;
       toX[i]=clamp(xx+(x[i]-xx)*keep,0,width-.01);
       toY[i]=clamp(yy+(y[i]-yy)*keep,0,height-.01);
-      delay[i]=startAt+scale*grit*grit*3.7;
-      rate[i]=1/(scale*(18.5+7.8*((grit*13.75)%1)));
     }
     planned=true;
   }
@@ -219,12 +243,15 @@ function sand(w,h,width,height,saved){
     if(elapsed>=startAt&&!planned)plan();
     const movingBed=planned&&elapsed>=startAt;
     if(!movingBed&&!disturbed)return quiet>=0||elapsed>=0;
+    // A resize can restart the contour partway through its original duration.
+    const bedTime=startAt===REST_DELAY?elapsed:
+      REST_DELAY+(elapsed-startAt)*(SETTLE_SECONDS-REST_DELAY)/(SETTLE_SECONDS-startAt);
     disturbed=false;
     for(let i=0;i<n;i++){
       const local=age[i]<SETTLE_SECONDS;
       if(!movingBed&&!local)continue;
       if(movingBed){
-        const t=clamp((elapsed-delay[i])*rate[i]);
+        const t=clamp((bedTime-delay[i])*rate[i]);
         const progress=t*t*(3-2*t);
         const carry=progress*(1-progress)*(.49-rough[i]*.98);
         const dx=toX[i]-fromX[i],dy=toY[i]-fromY[i];
@@ -242,20 +269,21 @@ function sand(w,h,width,height,saved){
         x[i]=bedX[i];y[i]=bedY[i];
         continue;
       }
-      // Ease the current position toward the moving contour. An incremental
-      // fraction leaves fresh impulses intact and is independent of frame rate.
-      const wait=.2+.38*rough[i],duration=SETTLE_SECONDS-wait;
-      const a=Math.max(0,(age[i]-wait)/duration);
+      // Begin easing a trail as soon as the grain loses its momentum.
+      // Incremental easing preserves the brush impulse while the bed moves.
+      const wait=brushDelay(rough[i]);
+      const a=Math.max(0,(age[i]-wait)*returnRate[i]);
       age[i]=Math.min(SETTLE_SECONDS,age[i]+dt);
-      const b=Math.max(0,(age[i]-wait)/duration);
-      if(age[i]<SETTLE_SECONDS){
+      const b=(age[i]-wait)*returnRate[i];
+      if(b<1&&age[i]<SETTLE_SECONDS){
         disturbed=true;
-        if(!b)continue;
+        if(b<=0)continue;
         const left=(1-b)/(1-a);
         const blend=1-left*left*(1+1.35*b)/(1+1.35*a);
         x[i]+=(bedX[i]-x[i])*blend;
         y[i]+=(bedY[i]-y[i])*blend;
       }else{
+        age[i]=SETTLE_SECONDS;
         x[i]=bedX[i];y[i]=bedY[i];
       }
     }
