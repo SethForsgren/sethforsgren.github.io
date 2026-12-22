@@ -88,13 +88,22 @@ function draw(){
   const i=chapter(),im=plates.get(i);
   if(!im)return;
   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-  const [sx,sy,w,h,dx=0,dy=0,k=1]=crop(reels[i],within(),x,y,clamp(carry));
+  const shot=reels[i],frame=within();
+  // The first collage still follows the print. From the woodcut through
+  // the foam, reflect the water and compensate for the pointer's pan.
+  const mirror=shot.id==='swell'||(shot.id==='breaker'&&frame>=1);
+  const [sx,sy,w,h,dx=0,dy=0,k=1]=crop(shot,frame,mirror?1-x:x,y,clamp(carry));
   const size=canvas.width;
   if(k<1){
     ctx.fillStyle='#000';
     ctx.fillRect(0,0,size,size);
   }
+  if(mirror){
+    ctx.save();
+    ctx.setTransform(-1,0,0,1,size,0);
+  }
   ctx.drawImage(im,sx,sy,w,h,dx*size,dy*size,k*size,k*size);
+  if(mirror)ctx.restore();
 }
 function advance(){
   if(!showing)return false;
