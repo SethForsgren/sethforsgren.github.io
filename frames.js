@@ -58,6 +58,7 @@ const reels=[
   study("vapor","Milk blooms in clear water",5,[8,7,5,6,4,5,3,2,0],95,80,84,101,87,105),
   study("silent","Streetlights glow in the San Francisco fog",1,[6,8,5,6,3,7,5,4,2],95,79,88,104,94,101,[[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203]]),
   study("stars","The streetlamp slips out of view beneath a sky full of stars",6,[3,5,4,6,8,7,6,8,9],95,87,106,100,97,108),
+  study("portraits","Stars trace a profile. Painted animals sweep across halftone portraits and scatter back into the Milky Way.",6,[9,7,6,8,10,7,5,6,8],96,96,116,100,94,100),
   study("nebula","A cloud of interstellar dust finds its reflection in a porcelain cup",4,[8,9,10,8,6,7,5,4,6],88,95,120,101,95,104),
   study("coffee","Pouring a rosetta into espresso",7,[7,5,6,4,3,4,5,6,8],93,84,90,104,89,100,[[209,191],[209,191],[209,191],[209,191],[209,191],[209,191],[209,191],[209,191],[209,191]]),
   link("breakfast","The coffee and the cardamom dough share a marble counter",7,[7,5,3],93,95),
@@ -72,8 +73,9 @@ const reels=[
   study("below","Sinking beneath lily pads, looking up at the last circle of sunlight",0,[2,4,5,3,2,1,3,2,0],90,96,122,101,93,101),
 ];
 
-// Distance per exposure for the spectrogram and pond finale.
+// Distance per exposure for individual sequences.
 const rhythms={
+  portraits:[.93,1.18,1.08,1.29,1.58,1.28,1.25,1.1,.9],
   riffusion:[.84,.92,1.01,1.08,1.42,1.1,1,.94,1.18],
   garden:[1.1,.9,.87,.8,.84,.9,1,1.12,2.2],
   plunge:[.95,1.15,1,.89,.84,.7,.65,.74,.91],
