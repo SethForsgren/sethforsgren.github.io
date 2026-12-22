@@ -1,12 +1,13 @@
 'use strict';
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
 const screenBox=canvas.parentElement,reduce=matchMedia('(prefers-reduced-motion: reduce)');
 // Each full sequence has nine exposures. Connecting shots use a
-// single row. Keep movement, sound and deep links on one timeline.
+// single row. Keep movement and deep links on one timeline.
 const timeline=[];
 const offsets=reels.map((shot,reel)=>{
   const offset=timeline.length;
-  shot.notes.forEach((_,frame)=>timeline.push({reel,frame}));
+  for(let frame=0;frame<shot.count;frame++)timeline.push({reel,frame});
   return offset;
 });
 const total=timeline.length;
@@ -18,43 +19,110 @@ const firstReel=Math.max(0,reels.findIndex(shot=>shot.id===entry));
 const openingFrame=firstReel?offsets[firstReel]:4;
 if(firstReel)screenBox.style.background='transparent';
 let position=openingFrame,pointer=null,prev=null,raf=0,stamp=0,carry=0,lastCut=-Infinity;
-let aimX=.5,aimY=.5,x=.5,y=.5,velocity=0,showing=false;
+let aimX=.5,aimY=.5,x=.5,y=.5,showing=false;
 const chapter=()=>timeline[position].reel;
 const within=()=>timeline[position].frame;
 
-// Keep a few seconds of film decoded, even on a fast swipe. On mobile
-// the full set of decoded sheets would otherwise take over 260 MiB.
+// All crops use the original 418px coordinate system. Each sheet is
+// decoded at one resolution and stays there until it leaves the buffer.
+const qualities=[
+  {dir:'film/compact/',tile:256},
+  {dir:'film/standard/',tile:352},
+  {dir:'film/',tile:418}
+];
+const reducedData=matchMedia('(prefers-reduced-data: reduce)');
+const connection=navigator.connection;
+function ceiling(){
+  if(reducedData.matches||connection?.saveData||
+     ['slow-2g','2g','3g'].includes(connection?.effectiveType))return 0;
+  const speed=connection?.downlink;
+  if(speed>0&&speed<2.5)return 0;
+  if(speed>0&&speed<8)return 1;
+  return 2;
+}
+// Without a connection estimate, start at medium quality and learn
+// from actual same-origin transfers. Ignore cache hits and tiny files.
+function initialQuality(){
+  return Math.min(ceiling(),connection?.downlink>=8?2:1);
+}
+let quality=initialQuality(),quick=0,engaged=false;
+function measure(image,level,elapsed){
+  if(level!==quality)return;
+  const samples=performance.getEntriesByName?.(image.src,'resource');
+  const timing=samples?.[samples.length-1];
+  if(!timing){
+    if(elapsed>950){quality=0;quick=0}
+    return;
+  }
+  if(!timing.transferSize||timing.encodedBodySize<8192||!timing.duration)return;
+  const speed=timing.encodedBodySize*.008/timing.duration; // Mbps, including latency
+  if(speed<1.6||timing.duration>1250){
+    quality=0;quick=0;
+  }else if(level===2&&(speed<5||timing.duration>780)){
+    quality=1;quick=0;
+  }else if(level<ceiling()&&speed>(level===0?2.6:8)){
+    // Require consecutive good samples to avoid oscillation on weak links.
+    if(++quick>=2){quality++;quick=0}
+  }else quick=0;
+}
+function resetEstimate(){quality=initialQuality();quick=0}
+connection?.addEventListener?.('change',resetEstimate);
+reducedData.addEventListener?.('change',resetEstimate);
+
+// Keep the idle page small. Once moving, queue in playback order so
+// distant frames cannot take all the bandwidth from the next cut.
 function warm(){
-  const start=chapter(),lookahead=4;
+  if(!showing)return;
+  const start=chapter(),ahead=engaged?4:(quality===2?0:1);
   const wanted=new Set();
-  for(let n=0;n<=lookahead;n++){
+  for(let n=0;n<=ahead;n++){
     const id=(start+n)%reels.length;
     wanted.add(id);
-    if(!plates.has(id)&&!loading.has(id)&&!missing.has(id))loadPlate(id);
+    if(loading.size<2&&!plates.has(id)&&!loading.has(id)&&!missing.has(id))loadPlate(id);
   }
   for(const id of plates.keys())if(!wanted.has(id))plates.delete(id);
 }
+function engage(){
+  if(!engaged){engaged=true;warm()}
+}
 async function loadPlate(i){
   loading.add(i);
-  const image=new Image();
-  image.decoding='async';
-  if(i===chapter())image.fetchPriority='high';
-  image.src='film/'+reels[i].id+'.webp';
-  try{
-    await image.decode();
-    if(image.naturalWidth!==1254||image.naturalHeight!==418*reels[i].rows)throw new Error('Unexpected sheet');
+  const level=Math.min(quality,ceiling());
+  // A damaged or unavailable variant should not strand the sequence.
+  for(const candidate of new Set([level,0,1,2])){
+    const {dir,tile}=qualities[candidate];
+    const image=new Image();
+    image.decoding='async';
+    if(!showing||i===(chapter()+1)%reels.length)image.fetchPriority='high';
+    const then=performance.now();
+    image.src=dir+reels[i].id+'.webp';
+    try{await image.decode()}catch{
+      if(navigator.onLine===false)break;
+      continue;
+    }
+    if(image.naturalWidth!==tile*3||image.naturalHeight!==tile*reels[i].rows)continue;
     plates.set(i,image);
-  }catch{missing.add(i)}
+    measure(image,candidate,performance.now()-then);
+    break;
+  }
   loading.delete(i);
+  if(!plates.has(i)&&navigator.onLine===false)return;
+  if(!plates.has(i))missing.add(i);
   if(!showing){
     if(missing.size===reels.length)return;
-    let index=firstReel;
-    while(missing.has(index))index=(index+1)%reels.length;
-    if(plates.has(index)){
-      showing=true;position=index===firstReel?openingFrame:offsets[index];describe();draw();warm();
-    }else if(index<reels.length&&!loading.has(index))loadPlate(index);
+    if(!plates.has(i)){loadPlate((i+1)%reels.length);return}
+    showing=true;
+    position=i===firstReel?openingFrame:offsets[i];
+    describe();draw();
   }
+  warm();
 }
+window.addEventListener('online',()=>{
+  missing.clear();
+  resetEstimate();
+  if(showing)warm();
+  else if(!loading.size)loadPlate(firstReel);
+});
 function describe(){
   const shot=reels[chapter()];
   canvas.style.filter=shot.grade;
@@ -68,7 +136,7 @@ function fit(){
 // A photo is a hard cut. Small changes in framing between cuts follow
 // the hand, without tweening or blending the subjects themselves.
 function crop(reel,index,u,v,part){
-  const f=index+reel.firstTile,progress=clamp((index+part)/reel.notes.length);
+  const f=index+reel.firstTile,progress=clamp((index+part)/reel.count);
   const drift=reduce.matches?0:(reel.push||0)*(progress*progress*(3-2*progress));
   const side=418*(reel.scale-drift);
   // Some subjects sit on black. Let the dark field continue
@@ -102,7 +170,8 @@ function draw(){
     ctx.save();
     ctx.setTransform(-1,0,0,1,size,0);
   }
-  ctx.drawImage(im,sx,sy,w,h,dx*size,dy*size,k*size,k*size);
+  const ratio=im.naturalWidth/1254;
+  ctx.drawImage(im,sx*ratio,sy*ratio,w*ratio,h*ratio,dx*size,dy*size,k*size,k*size);
   if(mirror)ctx.restore();
 }
 function advance(){
@@ -118,7 +187,6 @@ function advance(){
   }
   position=next;
   if(within()===0){describe();warm()}
-  if(pointer!==null)playFrame(n,within(),aimX,velocity,false);
   return true;
 }
 function animate(now){
@@ -151,19 +219,17 @@ function move(e){
     // and no jump when the pointer returns from outside the window.
     const distance=Math.hypot(p.x-prev.x,p.y-prev.y);
     if(!distance)return;
-    const dt=Math.max(1,p.t-prev.t);
+    engage();
     const frame=within();
     const reel=reels[chapter()];
     // Let the opening pose register. Hold a completed object a beat
     // longer than the tiny intermediate steps that made it.
     // Pause on the finished painting, gather speed through the
     // surface, then drift. Distance still comes solely from the hand.
-    const weight=reel.rhythm?.[frame]??(frame===reel.notes.length-1?1.51:frame===0?1.17:frame===4?1.02:.88);
+    const weight=reel.rhythm?.[frame]??(frame===reel.count-1?1.51:frame===0?1.17:frame===4?1.02:.88);
     const spacing=clamp(innerWidth*.032,13,54)*reel.pace*weight;
-    const response=1-Math.exp(-dt/46);
-    velocity+=(clamp(distance/dt*850/innerWidth)-velocity)*response;
     carry=Math.min(1.42,carry+distance/spacing);
-    const minHold=reduce.matches?355:reel.rhythm?clamp(63*weight,42,185):frame===reel.notes.length-1?82:45;
+    const minHold=reduce.matches?355:reel.rhythm?clamp(63*weight,42,185):frame===reel.count-1?82:45;
     if(carry>=1&&p.t-lastCut>=minHold&&advance()){
       carry-=1;lastCut=p.t;
       if(reduce.matches)draw();
@@ -180,27 +246,22 @@ window.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||pointer!==null||e.target.closest('a'))return;
   pointer=e.pointerId;prev=locate(e);focusOn(prev);
   if(e.target.setPointerCapture)e.target.setPointerCapture(pointer);
-  velocity=0;begin();
-  playFrame(chapter(),within(),prev.x/innerWidth,.28,true);
+  engage();
 });
 for(const type of ['pointerup','lostpointercapture','pointercancel']){
   window.addEventListener(type,e=>{
     if(pointer!==e.pointerId)return;
     pointer=null;
     prev=e.pointerType==='mouse'&&type==='pointerup'?locate(e):null;
-    if(type==='pointerup')answer();else motif=[];
-    rest();
   });
 }
 screenBox.addEventListener('keydown',e=>{
   if(!['Enter',' ','ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].includes(e.key)||pointer!==null)return;
   e.preventDefault();if(e.repeat)return;
-  carry=0;advance();draw();begin();
-  playFrame(chapter(),within(),.5,.28,true);answer();rest();
+  engage();carry=0;advance();draw();
 });
 function clear(){
-  prev=pointer=null;motif=[];stopAnswer();
-  if(audio)audio.suspend().catch(()=>{});
+  prev=pointer=null;
 }
 window.addEventListener('blur',clear);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
