@@ -35,6 +35,7 @@ const reels=[
   link("reflection","The bridge lingers in the glass of a bay window",89,95),
   study("windows","Sunlit bay windows in San Francisco",84,94,77,105,84,102,[[229,209],[213,210],[223,208],[218,211],[212,212],[218,212],[224,207],[212,208],[215,211]]),
   study("cyclists","Cyclists along Ocean Beach at dawn",96,94,84,104,85,102,[[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214]]),
+  study("sketches","A cyclist in one ink line folds into a sprint. The rider disappears, the bike turns, and a single wheel fills the page.",96,92,116,101,100,100),
   study("turn","The hubs and spokes of bicycle wheels",96,94,75,104,85,102),
   study("football","A soccer ball stitched panel by panel",86,96,106,102,83,104),
   study("serve","A tennis serve on red clay",94,85,88,104,81,102),
@@ -74,6 +75,7 @@ const reels=[
 
 // Distance per exposure for individual sequences.
 const rhythms={
+  sketches:[1.26,1.05,.99,1.08,1.72,1.28,.97,.92,1.14],
   portraits:[.93,1.18,1.08,1.29,1.58,1.28,1.25,1.1,.9],
   riffusion:[.84,.92,1.01,1.08,1.42,1.1,1,.94,1.18],
   garden:[1.1,.9,.87,.8,.84,.9,1,1.12,2.2],
@@ -82,7 +84,7 @@ const rhythms={
 };
 // Enter mid-action when the previous shot has already started the gesture.
 // In the sky, cut a frame early so the plane keeps receding.
-const edits={ink:[1],swell:[5],planes:[0,8],birds:[2],frost:[2],coffee:[1],swirl:[1]};
+const edits={cyclists:[0,5],turn:[3,7],ink:[1],swell:[5],planes:[0,8],birds:[2],frost:[2],coffee:[1],swirl:[1]};
 for(const shot of reels){
   const [first=0,end]=edits[shot.id]||[];
   shot.firstTile=first;

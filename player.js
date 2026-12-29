@@ -14,7 +14,7 @@ const total=timeline.length;
 const plates=new Map(),loading=new Set(),missing=new Set();
 // Optional entry points for previewing individual passages.
 const start=new URLSearchParams(window.location.search).get('start');
-const entry=new Map([['riffusion','riffusion'],['print','ink'],['pop','fanfare'],['lilies','garden'],['stars','silent'],['sky','stars'],['portraits','portraits'],['city','bridge'],['wave','mitosis'],['threads','threads'],['wood','chisels'],['winter','ornament'],['petals','flower'],['bakery','bake']]).get(start);
+const entry=new Map([['sketches','sketches'],['ride','cyclists'],['riffusion','riffusion'],['print','ink'],['pop','fanfare'],['lilies','garden'],['stars','silent'],['sky','stars'],['portraits','portraits'],['city','bridge'],['wave','mitosis'],['threads','threads'],['wood','chisels'],['winter','ornament'],['petals','flower'],['bakery','bake']]).get(start);
 const firstReel=Math.max(0,reels.findIndex(shot=>shot.id===entry));
 const openingFrame=firstReel?offsets[firstReel]:4;
 if(firstReel)screenBox.style.background='transparent';
