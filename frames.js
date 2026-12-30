@@ -37,7 +37,7 @@ const reels=[
   study("cyclists","Cyclists along Ocean Beach at dawn",96,94,84,104,85,102,[[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214],[209,214]]),
   study("sketches","A cyclist in one ink line folds into a sprint. The rider disappears, the bike turns, and a single wheel fills the page.",96,92,116,101,100,100),
   study("turn","The hubs and spokes of bicycle wheels",96,94,75,104,85,102),
-  study("football","A soccer ball stitched panel by panel",86,96,106,102,83,104),
+  study("volley","In bright strokes of pastel, a player kicks a soccer ball high above snow-capped peaks",96,96,110,100,100,100),
   study("serve","A tennis serve on red clay",94,85,88,104,81,102),
   study("arches","Princeton arches through the seasons",95,82,103,102,90,104),
   study("chisels","A maple shaving curls away from a violin maker’s gouge",81,96,89,102,80,101,[[188,230],[191,229],[194,225],[198,219],[203,215],[205,213],[207,210],[209,209],[209,209]]),
@@ -49,7 +49,7 @@ const reels=[
   study("record","Lowering a vinyl record onto a turntable",95,87,106,104,85,101,[[199,204],[199,204],[199,204],[199,204],[199,204],[199,204],[199,204],[199,204],[199,204]]),
   study("groove","The stylus follows the groove",91,79,85,101,83,103,[[213,213],[211,213],[208,215],[204,215],[199,215],[193,215],[187,215],[184,215],[184,215]]),
   study("fanfare","A winged gramophone sprouts from the record and sets a shoal of flying fish loose",96,94,115,101,93,101),
-  study("glass","Molten glass expands into a hollow sphere",79,95,91,101,90,102),
+  study("prism","Cobalt, amber and scarlet light shift behind ribbed glass and gather into a red sphere",88,96,104,100,100,100),
   study("ornament","Heirloom Christmas ornaments in winter light",94,89,92,101,94,109),
   link("crystal","A snow crystal catches the light on a glass ornament",96,84),
   study("frost","A snow crystal grows six delicate branches",78,96,100,103,88,108),
@@ -74,6 +74,8 @@ const reels=[
 
 // Distance per exposure for individual sequences.
 const rhythms={
+  volley:[1.2,.85,.84,1.05,1.17,.8,.95,.93,1.18],
+  prism:[1.08,.9,.91,1.02,1.36,1.02,.95,.98,1.25],
   loyly:[1.02,.91,1.29,1.08,.85,1.20,.96,.84,.75],
   sketches:[1.26,1.05,.99,1.08,1.72,1.28,.97,.92,1.14],
   portraits:[.93,1.18,1.08,1.29,1.58,1.28,1.25,1.1,.9],
