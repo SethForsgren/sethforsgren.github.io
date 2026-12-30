@@ -54,8 +54,7 @@ const reels=[
   link("crystal","A snow crystal catches the light on a glass ornament",96,84),
   study("frost","A snow crystal grows six delicate branches",78,96,100,103,88,108),
   study("skier","A skier carves a line through fresh snow",95,96,106,107,83,102,[[209,205],[209,205],[209,206],[209,207],[209,209],[209,211],[209,212],[209,213],[209,213]]),
-  study("sauna","Sauna stones warm up and disappear into steam",94,81,102,105,89,101),
-  study("vapor","Milk blooms in clear water",95,80,84,101,87,105),
+  study("loyly","A snow trail leads to a glowing sauna window. In rippled oil paint, a bather pours water on the stones and steam curls into darkness.",96,91,108,100,100,100,[[218,204],[211,212],[209,209],[209,203],[209,203],[209,209],[209,209],[209,209],[210,207]]),
   study("silent","Streetlights glow in the San Francisco fog",95,79,88,104,94,101,[[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203],[209,203]]),
   study("stars","The streetlamp slips out of view beneath a sky full of stars",95,87,106,100,97,108),
   study("portraits","Stars trace a profile. Painted animals sweep across halftone portraits and scatter back into the Milky Way.",96,96,116,100,94,100),
@@ -75,6 +74,7 @@ const reels=[
 
 // Distance per exposure for individual sequences.
 const rhythms={
+  loyly:[1.02,.91,1.29,1.08,.85,1.20,.96,.84,.75],
   sketches:[1.26,1.05,.99,1.08,1.72,1.28,.97,.92,1.14],
   portraits:[.93,1.18,1.08,1.29,1.58,1.28,1.25,1.1,.9],
   riffusion:[.84,.92,1.01,1.08,1.42,1.1,1,.94,1.18],
